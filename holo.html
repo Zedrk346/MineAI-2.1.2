@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#06121c"><title>Hologramme</title>
+<style>
+:root{--cy:#7ff3ff;--a:#5b6cff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;min-height:100dvh;background:radial-gradient(circle at 50% 35%,#0c2b3a,#06121c 70%);color:var(--cy);font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+video,canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+canvas{touch-action:none}video{transform:scaleX(-1);opacity:.42;filter:blur(1px)}
+.barre{position:fixed;left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px;border:1px solid #7ff3ff44;border-radius:18px;background:#06121cd9;backdrop-filter:blur(16px);box-shadow:0 12px 40px rgba(0,0,0,.45)}
+button,a{font:inherit;color:inherit;background:#7ff3ff14;border:1px solid #7ff3ff55;border-radius:12px;padding:9px 13px;text-decoration:none;cursor:pointer;min-height:40px;transition:background .18s,border-color .18s}
+button:hover,a:hover{background:#7ff3ff2a;border-color:var(--cy)}
+#retour,#parler{background:linear-gradient(120deg,#5b6cff44,#7ff3ff22);font-weight:600}
+#etat{margin-left:auto;font-size:.82em;color:#a9e9f5;padding:0 6px;max-width:100%}
+@media(max-width:600px){.barre{gap:6px;padding:8px}button,a{font-size:.84em;padding:8px 11px;min-height:40px}#etat{width:100%;margin-left:0;text-align:center}}
+</style></head><body>
+<video id="v" autoplay playsinline muted></video><canvas id="c"></canvas>
+<div class="barre"><a href="index.html" id="retour">← Retour</a><a href="index.html#vocal" id="parler">🎙️ Parler</a><button data-c="noyau">Noyau</button><button data-c="drone">Drone</button><button data-c="éclate">Vue éclatée</button><button data-c="rassemble">Rassembler</button><label><button id="choisir">Importer 3D</button><input id="fichier" type="file" hidden></label><button id="micro">Voix</button><span id="etat" role="status">Chargement…</span></div>
+<script type="module">
+const $=id=>document.getElementById(id),v=$('v'),c=$('c'),x=c.getContext('2d');
+let reg={};try{reg=JSON.parse(localStorage.getItem('reglages')||'{}')}catch{}
+const nom=(reg.nom||'MonIA').trim()||'MonIA';
+document.title=nom+' · Hologramme';
+$('retour').textContent='← Retour à '+nom;
+$('parler').textContent='🎙️ Parler à '+nom;
+const anneau=(R,h,n,axe,ox=0,oz=0)=>Array.from({length:n+1},(_,i)=>{const t=i/n*6.283,a=R*Math.cos(t),b=R*Math.sin(t),p=axe===1?[a,b,h]:axe===2?[h,a,b]:[a,h,b];return[p[0]+ox,p[1],p[2]+oz]});
+const piece=(...lignes)=>({lignes,dx:0,dy:0,tx:0,ty:0,cx:0,cy:0});
+const objets={
+  noyau:[piece(anneau(1,0,32,0)),piece(anneau(1,0,32,1)),piece(anneau(1,0,32,2)),piece(anneau(.45,.3,6)),piece(anneau(.45,-.3,6)),piece(anneau(.22,0,4,1),anneau(.22,0,4,2))],
+  drone:[piece(anneau(.45,0,8),anneau(.3,.25,8)),...[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>piece([[a*.3,0,b*.3],[a,0,b]],anneau(.35,-.1,16,0,a,b)))]
+};
+const but={px:.5,py:.45,rx:-.35,ry:0,taille:1},vu={...but};
+let forme='noyau',eclate=false,d0=null,W=0,H=0;
+const unite=()=>Math.min(W,H)*.22*vu.taille;
+const borne=t=>Math.min(3,Math.max(.4,t));
+function redimensionner(){W=c.width=innerWidth;H=c.height=innerHeight}
+addEventListener('resize',redimensionner);redimensionner();
+function commande(t){
+  t=t.toLowerCase();
+  if(t.includes('noyau'))forme='noyau';
+  if(t.includes('drone'))forme='drone';
+  if(/éclat|démont|sépar/.test(t)){
+    eclate=true;const n=objets[forme].length;
+    objets[forme].forEach((p,i)=>{const a=i/n*6.283-1.57;p.tx=Math.cos(a)*1.7;p.ty=Math.sin(a)*1.7});
+  }
+  if(/assembl/.test(t)){
+    eclate=false;Object.values(objets).flat().forEach(p=>p.tx=p.ty=0);
+    Object.assign(but,{px:.5,py:.45,rx:-.35,taille:1});
+  }
+  if(t.includes('dézoom'))but.taille=borne(but.taille*.75);else if(t.includes('zoom'))but.taille=borne(but.taille*1.35);
+}
+document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>commande(b.dataset.c));
+$('choisir').onclick=()=>$('fichier').click();
+$('micro').onclick=()=>{
+  const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!R){$('etat').textContent='Voix non disponible dans ce navigateur';return}
+  const r=new R();r.lang='fr-FR';
+  r.onresult=e=>{const t=e.results[0][0].transcript;$('etat').textContent='« '+t+' »';commande(t)};
+  r.onerror=()=>$('etat').textContent='Je n’ai pas entendu';r.start();
+};
+// Un « curseur » par main ou par doigt : attraper, traîner, lâcher
+const prises=new Map();
+function attraper(id,X,Y){
+  const libres=objets[forme].filter(p=>![...prises.values()].some(q=>q.p===p));
+  const p=eclate&&libres.sort((a,b)=>Math.hypot(a.cx-X,a.cy-Y)-Math.hypot(b.cx-X,b.cy-Y))[0];
+  prises.set(id,{X,Y,p:p&&Math.hypot(p.cx-X,p.cy-Y)<Math.max(70,unite()*.8)?p:null});
+}
+function trainer(id,X,Y){
+  const q=prises.get(id);if(!q)return;
+  if(q.p){q.p.tx+=(X-q.X)/unite();q.p.ty+=(Y-q.Y)/unite()}
+  else if(prises.size===1){but.px+=(X-q.X)/W;but.py+=(Y-q.Y)/H}
+  q.X=X;q.Y=Y;
+}
+c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);attraper(e.pointerId,e.clientX,e.clientY)};
+c.onpointermove=e=>trainer(e.pointerId,e.clientX,e.clientY);
+c.onpointerup=c.onpointercancel=e=>prises.delete(e.pointerId);
+let mainsVues=[],suivi={trace:[],vue:0,ouverte:0,pince:0,lieu:null,poing:0,bloque:0};
+const dist=(m,a,b)=>Math.hypot(m[a].X-m[b].X,m[a].Y-m[b].Y);
+const tendu=(m,bout)=>dist(m,bout,0)>dist(m,bout-2,0)*1.15;
+const annoncer=(texte,ordre)=>{$('etat').textContent=texte;if(ordre)commande(ordre)};
+function gestes(m,t){
+  if(!m){suivi.vue=0;suivi.trace=[];suivi.pince=0;suivi.poing=0;return}
+  suivi.vue||=t;
+  const doigts=[8,12,16,20].filter(b=>tendu(m,b)).length;
+  const ouverte=doigts===4&&!prises.size;
+  // 2e geste : main ouverte puis poing = rassembler
+  if(doigts===0){
+    suivi.poing||=t;
+    if(t-suivi.poing>150&&t-suivi.ouverte<1200){annoncer('Rassemblé','rassemble');suivi.ouverte=0;suivi.bloque=t+600}
+  }else suivi.poing=0;
+  if(ouverte)suivi.ouverte=t;
+  // 1er et 3e gestes : balayage de la main ouverte
+  suivi.trace=suivi.trace.filter(q=>t-q.t<400);
+  if(!ouverte||prises.size)return;
+  suivi.trace.push({t,X:m[9].X,Y:m[9].Y});
+  if(t<suivi.bloque||t-suivi.vue<350)return;
+  const d=suivi.trace[0],dx=m[9].X-d.X,dy=m[9].Y-d.Y,seuil=Math.min(W,H)*.16;
+  if(dy>seuil&&dy>Math.abs(dx)*1.2){but.rx+=1.57;annoncer('Rotation vers le bas')}
+  else if(Math.abs(dx)>seuil&&Math.abs(dx)>Math.abs(dy)*1.2){but.ry-=Math.sign(dx)*1.57;annoncer('Rotation sur le côté')}
+  else return;
+  suivi.trace=[];suivi.bloque=t+900;
+}
+function mains(liste,t){
+  const k=Math.max(W/v.videoWidth,H/v.videoHeight),w=v.videoWidth*k,h=v.videoHeight*k;
+  mainsVues=liste.map(m=>m.map(q=>({X:(W-w)/2+(1-q.x)*w,Y:(H-h)/2+q.y*h})));
+  mainsVues.forEach((m,i)=>{
+    const id='main'+i,X=(m[4].X+m[8].X)/2,Y=(m[4].Y+m[8].Y)/2;
+    const pince=dist(m,4,8)<dist(m,0,9)*(prises.has(id)?.55:.35)&&tendu(m,12);
+    if(!pince)prises.delete(id);else if(prises.has(id))trainer(id,X,Y);else attraper(id,X,Y);
+  });
+  for(let i=mainsVues.length;i<2;i++)prises.delete('main'+i);
+  const a=prises.get('main0'),b=prises.get('main1');
+  if(a&&b&&!a.p&&!b.p){const e=Math.hypot(a.X-b.X,a.Y-b.Y);if(d0)but.taille=borne(but.taille*e/d0);d0=e}else d0=null;
+  gestes(mainsVues[0],t);
+}
+// Import 3D : OBJ, STL et GLB
+function lireObj(texte){
+  const pts=[],groupes=[[]];
+  for(const l of texte.split('\n')){
+    const m=l.trim().split(/\s+/);
+    if(m[0]==='v')pts.push(m.slice(1,4).map(Number));
+    else if(m[0]==='o'||m[0]==='g')groupes.push([]);
+    else if(m[0]==='f'){
+      const f=m.slice(1).map(n=>{const i=parseInt(n);return pts[i<0?pts.length+i:i-1]});
+      for(let i=2;i<f.length;i++)groupes.at(-1).push([f[0],f[i-1],f[i]]);
+    }
+  }
+  return groupes.filter(g=>g.length);
+}
+function lireStl(tampon){
+  const d=new DataView(tampon),n=tampon.byteLength>84?d.getUint32(80,true):0,tris=[];
+  if(84+n*50===tampon.byteLength){
+    for(let i=0;i<n;i++)tris.push([0,1,2].map(s=>[0,1,2].map(a=>d.getFloat32(96+i*50+s*12+a*4,true))));
+  }else{
+    const pts=[...new TextDecoder().decode(tampon).matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].map(m=>[+m[1],+m[2],+m[3]]);
+    for(let i=0;i+2<pts.length;i+=3)tris.push(pts.slice(i,i+3));
+  }
+  return [tris];
+}
+function lireGlb(tampon){
+  const d=new DataView(tampon),lj=d.getUint32(12,true),g=JSON.parse(new TextDecoder().decode(new Uint8Array(tampon,20,lj))),bin=28+lj,groupes=[];
+  const lire=(n,taille)=>{
+    const a=g.accessors[n],vue=g.bufferViews[a.bufferView],o=bin+(vue.byteOffset||0)+(a.byteOffset||0);
+    const [octets,f]={5121:[1,'getUint8'],5123:[2,'getUint16'],5125:[4,'getUint32'],5126:[4,'getFloat32']}[a.componentType];
+    const pas=vue.byteStride||octets*taille;
+    return Array.from({length:a.count},(_,i)=>Array.from({length:taille},(_,j)=>d[f](o+i*pas+j*octets,true)));
+  };
+  const placer=(n,[x,y,z])=>{
+    if(n.matrix){const M=n.matrix;return[0,1,2].map(i=>M[i]*x+M[i+4]*y+M[i+8]*z+M[i+12])}
+    const s=n.scale||[1,1,1],[a,b,c,w]=n.rotation||[0,0,0,1],T=n.translation||[0,0,0],p=[x*s[0],y*s[1],z*s[2]];
+    const u=[2*(b*p[2]-c*p[1]),2*(c*p[0]-a*p[2]),2*(a*p[1]-b*p[0])];
+    return[p[0]+w*u[0]+b*u[2]-c*u[1]+T[0],p[1]+w*u[1]+c*u[0]-a*u[2]+T[1],p[2]+w*u[2]+a*u[1]-b*u[0]+T[2]];
+  };
+  const visiter=(i,parents)=>{
+    const n=g.nodes[i],chaine=[n,...parents];
+    if(n.mesh!==undefined){
+      const tris=[];
+      for(const pr of g.meshes[n.mesh].primitives){
+        if((pr.mode??4)!==4||pr.extensions)continue;
+        const pts=lire(pr.attributes.POSITION,3).map(p=>chaine.reduce((q,m)=>placer(m,q),p));
+        const idx=pr.indices!==undefined?lire(pr.indices,1).map(a=>a[0]):pts.map((_,k)=>k);
+        for(let k=0;k+2<idx.length;k+=3)tris.push([pts[idx[k]],pts[idx[k+1]],pts[idx[k+2]]]);
+      }
+      if(tris.length)groupes.push(tris);
+    }
+    (n.children||[]).forEach(e=>visiter(e,chaine));
+  };
+  g.scenes[g.scene||0].nodes.forEach(i=>visiter(i,[]));
+  return groupes;
+}
+function morceaux(tris){ // sépare les volumes qui ne se touchent pas, sinon découpe en 8 zones
+  const parent=new Map(),cle=p=>p.map(a=>a.toFixed(4)).join();
+  const racine=k=>{if(!parent.has(k))parent.set(k,k);while(parent.get(k)!==k){parent.set(k,parent.get(parent.get(k)));k=parent.get(k)}return k};
+  tris.forEach(t=>{const a=racine(cle(t[0]));parent.set(racine(cle(t[1])),a);parent.set(racine(cle(t[2])),a)});
+  const ranger=f=>{const m=new Map();tris.forEach(t=>{const k=f(t);if(!m.has(k))m.set(k,[]);m.get(k).push(t)});return[...m.values()]};
+  let g=ranger(t=>racine(cle(t[0])));
+  if(g.length<2){
+    const c=[0,1,2].map(a=>tris.reduce((s,t)=>s+t[0][a],0)/tris.length);
+    g=ranger(t=>[0,1,2].map(a=>+(t[0][a]>c[a])).join(''));
+  }
+  return g;
+}
+function construire(groupes){
+  if(!groupes.some(g=>g.length))throw new Error('aucune surface lisible dans ce fichier');
+  if(groupes.length<2)groupes=morceaux(groupes[0]);
+  groupes.sort((a,b)=>b.length-a.length);
+  if(groupes.length>12)groupes=[...groupes.slice(0,11),groupes.slice(11).flat()];
+  const min=[1/0,1/0,1/0],max=[-1/0,-1/0,-1/0];
+  for(const g of groupes)for(const t of g)for(const p of t)p.forEach((v,a)=>{min[a]=Math.min(min[a],v);max[a]=Math.max(max[a],v)});
+  const c=min.map((v,a)=>(v+max[a])/2),e=Math.max(...max.map((v,a)=>v-min[a]))/2||1;
+  const n=p=>[(p[0]-c[0])/e,-(p[1]-c[1])/e,-(p[2]-c[2])/e];
+  const pas=Math.max(1,Math.ceil(groupes.reduce((s,g)=>s+g.length,0)/2500)); // allège les gros modèles
+  return groupes.map(g=>piece(...g.filter((_,i)=>i%pas===0).map(t=>[...t,t[0]].map(n))));
+}
+$('fichier').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    if(f.size>30e6)throw new Error('fichier de plus de 30 Mo');
+    const ext=f.name.split('.').pop().toLowerCase();
+    if(!['obj','stl','glb'].includes(ext))throw new Error('formats acceptés : OBJ, STL, GLB');
+    const groupes=ext==='obj'?lireObj(await f.text()):(ext==='stl'?lireStl:lireGlb)(await f.arrayBuffer());
+    objets.import=construire(groupes);commande('rassemble');forme='import';
+    $('etat').textContent=f.name+' importé';
+  }catch(err){$('etat').textContent='Import impossible : '+err.message}
+  e.target.value='';
+};
+let detecteur=null,dernier=-1,quand=0,temps=performance.now();
+function dessiner(t){
+  requestAnimationFrame(dessiner);
+  const dt=Math.min(100,t-temps);temps=t;
+  if(detecteur&&v.currentTime!==dernier&&t-quand>45){dernier=v.currentTime;quand=t;mains(detecteur.detectForVideo(v,t).landmarks,t)}
+  const l=1-Math.exp(-dt/70);
+  if(!prises.size&&!mainsVues.length&&!eclate)but.ry+=dt*.0005;
+  for(const k in but)vu[k]+=(but[k]-vu[k])*l;
+  x.clearRect(0,0,W,H);
+  const u=unite(),cos=Math.cos(vu.ry),sin=Math.sin(vu.ry),cr=Math.cos(vu.rx),sr=Math.sin(vu.rx);
+  for(const p of objets[forme]){
+    p.dx+=(p.tx-p.dx)*l;p.dy+=(p.ty-p.dy)*l;
+    let sx=0,sy=0,n=0;
+    x.beginPath();
+    for(const ligne of p.lignes)ligne.forEach(([a,b,d],i)=>{
+      const X=a*cos+d*sin,Z=d*cos-a*sin,P=4/(4+b*sr+Z*cr);
+      const ex=vu.px*W+(X*P+p.dx)*u,ey=vu.py*H+((b*cr-Z*sr)*P+p.dy)*u;
+      i?x.lineTo(ex,ey):x.moveTo(ex,ey);sx+=ex;sy+=ey;n++;
+    });
+    p.cx=sx/n;p.cy=sy/n;
+    const tenu=[...prises.values()].some(q=>q.p===p);
+    x.strokeStyle=tenu?'#fff':'#22d3ee';x.globalAlpha=.25;x.lineWidth=7;x.stroke();
+    x.globalAlpha=1;x.lineWidth=2;x.stroke();
+  }
+  x.fillStyle='#7ff3ff';
+  mainsVues.forEach(m=>[4,8].forEach(i=>{x.beginPath();x.arc(m[i].X,m[i].Y,7,0,7);x.fill()}));
+}
+requestAnimationFrame(dessiner);
+try{
+  v.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:480},height:{ideal:360},facingMode:'user'}});
+  $('etat').textContent='Suivi des mains en préparation…';
+  const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const {FilesetResolver,HandLandmarker}=await import(base+'/vision_bundle.mjs');
+  detecteur=await HandLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(base+'/wasm'),{
+    baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},
+    runningMode:'VIDEO',numHands:2,minTrackingConfidence:.4});
+  $('etat').textContent='Montre ta main';
+}catch(e){$('etat').textContent='Caméra ou suivi des mains indisponible : '+e.message}
+</script></body></html>
